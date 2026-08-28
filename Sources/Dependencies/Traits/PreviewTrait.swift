@@ -1,4 +1,4 @@
-#if canImport(SwiftUI) && compiler(>=6)
+#if canImport(SwiftUI) && compiler(>=6) && !TARGET_OS_ANDROID
   import Foundation
   public import SwiftUI
 

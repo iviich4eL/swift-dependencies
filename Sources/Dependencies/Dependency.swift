@@ -72,7 +72,11 @@
 public struct Dependency<Value>: _HasInitialValues {
   let initialValues: DependencyValues = DependencyValues._current
   private var installValues: DependencyValues?
-  #if canImport(SwiftUI)
+  // Skip's SwiftUI compatibility shim's `Environment<T>` isn't Sendable (unlike
+  // Apple's real SwiftUI), which breaks this Sendable-conforming struct's stored
+  // property. The DynamicProperty conformance below (the only consumer of this
+  // property) is excluded the same way on Android.
+  #if canImport(SwiftUI) && !TARGET_OS_ANDROID
     @Environment(\.dependencies) private var environmentValues
   #endif
 
@@ -207,13 +211,15 @@ public struct Dependency<Value>: _HasInitialValues {
   extension Dependency: @unchecked Sendable {}
 #endif
 
-#if canImport(SwiftUI)
+#if canImport(SwiftUI) && !TARGET_OS_ANDROID
   extension Dependency: DynamicProperty {
     public mutating func update() {
       install(environmentValues)
     }
   }
+#endif
 
+#if canImport(SwiftUI)
   extension EnvironmentValues {
     public var dependencies: DependencyValues {
       get { self[DependencyValuesKey.self] }
@@ -221,46 +227,50 @@ public struct Dependency<Value>: _HasInitialValues {
     }
   }
 
-  @available(iOS 14, macOS 11, tvOS 14, watchOS 7, *)
-  extension Scene {
-    /// Threads a dependency through a SwiftUI view hierarchy.
-    ///
-    /// - Parameters:
-    ///   - keyPath: A key path that indicates the property of the ``DependencyValues`` structure to
-    ///     update.
-    ///   - value: The new value to set for the item specified by `keyPath`.
-    /// - Returns: A view that has the given value set in its environment.
-    public func dependency<V>(
-      _ keyPath: WritableKeyPath<DependencyValues, V>,
-      _ value: V
-    ) -> some Scene {
-      environment((\.dependencies as WritableKeyPath).appending(path: keyPath), value)
-    }
+  // `Scene` (multi-window App structure) doesn't exist in Skip's SwiftUI
+  // compatibility shim at all.
+  #if !TARGET_OS_ANDROID
+    @available(iOS 14, macOS 11, tvOS 14, watchOS 7, *)
+    extension Scene {
+      /// Threads a dependency through a SwiftUI view hierarchy.
+      ///
+      /// - Parameters:
+      ///   - keyPath: A key path that indicates the property of the ``DependencyValues`` structure to
+      ///     update.
+      ///   - value: The new value to set for the item specified by `keyPath`.
+      /// - Returns: A view that has the given value set in its environment.
+      public func dependency<V>(
+        _ keyPath: WritableKeyPath<DependencyValues, V>,
+        _ value: V
+      ) -> some Scene {
+        environment((\.dependencies as WritableKeyPath).appending(path: keyPath), value)
+      }
 
-    /// Threads a dependency through a SwiftUI view hierarchy.
-    ///
-    /// - Parameters:
-    ///   - value: The value to set for this object's type in the environment.
-    ///   - fileID: The source `#fileID` associated with the dependency.
-    ///   - filePath: The source `#filePath` associated with the dependency.
-    ///   - line: The source `#line` associated with the dependency.
-    ///   - column: The source `#column` associated with the dependency.
-    /// - Returns: A view that has the given value set in its environment.
-    public func dependency<V: DependencyKey<V>>(
-      _ value: V,
-      fileID: StaticString = #fileID,
-      filePath: StaticString = #filePath,
-      line: UInt = #line,
-      column: UInt = #column
-    ) -> some Scene {
-      environment(
-        \.dependencies[
-          key: HashableType<V>(fileID: fileID, filePath: filePath, line: line, column: column)
-        ],
-        value
-      )
+      /// Threads a dependency through a SwiftUI view hierarchy.
+      ///
+      /// - Parameters:
+      ///   - value: The value to set for this object's type in the environment.
+      ///   - fileID: The source `#fileID` associated with the dependency.
+      ///   - filePath: The source `#filePath` associated with the dependency.
+      ///   - line: The source `#line` associated with the dependency.
+      ///   - column: The source `#column` associated with the dependency.
+      /// - Returns: A view that has the given value set in its environment.
+      public func dependency<V: DependencyKey<V>>(
+        _ value: V,
+        fileID: StaticString = #fileID,
+        filePath: StaticString = #filePath,
+        line: UInt = #line,
+        column: UInt = #column
+      ) -> some Scene {
+        environment(
+          \.dependencies[
+            key: HashableType<V>(fileID: fileID, filePath: filePath, line: line, column: column)
+          ],
+          value
+        )
+      }
     }
-  }
+  #endif
 
   extension View {
     /// Threads a dependency through a SwiftUI view hierarchy.
